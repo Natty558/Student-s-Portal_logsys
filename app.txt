@@ -1,0 +1,173 @@
+from flask import Flask, render_template_string, request, redirect, url_for, flash
+import sqlite3
+
+app = Flask(__name__)
+app.secret_key = 'super_secret_application_form_key'
+
+# --- DATABASE INITIALIZATION ---
+def init_db():
+    conn = sqlite3.connect('database.db')
+    cursor = conn.cursor()
+    # Create the applications table with all necessary fields
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            full_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            index_number TEXT NOT NULL,
+            program TEXT NOT NULL,
+            statement TEXT NOT NULL
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+# --- HTML TEMPLATES ---
+
+FORM_HTML = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Application Portal</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1a1e24; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; color: #f5f6fa; box-sizing: border-box; }
+        .form-card { background: #222831; padding: 40px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); width: 100%; max-width: 550px; border-top: 5px solid #00adb5; }
+        h2 { color: #00adb5; text-align: center; margin-top: 0; margin-bottom: 8px; font-weight: 600; letter-spacing: 1px; }
+        p.subtitle { text-align: center; color: #b2bec3; font-size: 14px; margin-bottom: 30px; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; color: #b2bec3; font-size: 14px; font-weight: 500; }
+        input[type="text"], input[type="email"], select, textarea { 
+            width: 100%; padding: 12px; background: #393e46; border: 1px solid #4b525d; border-radius: 6px; box-sizing: border-box; color: #fff; font-size: 15px; font-family: inherit;
+        }
+        input:focus, select:focus, textarea:focus { outline: none; border-color: #00adb5; box-shadow: 0 0 8px rgba(0, 173, 181, 0.2); }
+        textarea { resize: vertical; height: 100px; }
+        .btn { width: 100%; padding: 14px; background: #00adb5; border: none; color: #eeeeee; font-size: 16px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: all 0.3s ease; margin-top: 10px; }
+        .btn:hover { background: #008c95; box-shadow: 0 0 10px rgba(0, 173, 181, 0.4); }
+    </style>
+</head>
+<body>
+    <div class="form-card">
+        <h2>ADMISSION APPLICATION</h2>
+        <p class="subtitle">Please fill out the form below to submit your details.</p>
+        
+        <form action="/apply" method="POST">
+            <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" name="full_name" placeholder="John Doe" required>
+            </div>
+            
+            <div class="form-group">
+                <label>Email Address</label>
+                <input type="email" name="email" placeholder="johndoe@example.com" required>
+            </div>
+
+            <div class="form-group">
+                <label>Student Index Number / ID</label>
+                <input type="text" name="index_number" placeholder="e.g., 5240100934" required>
+            </div>
+
+            <div class="form-group">
+                <label>Program of Interest</label>
+                <select name="program" required>
+                    <option value="" disabled selected>Select a program...</option>
+                    <option value="Information Technology">BSc. Information Technology</option>
+                    <option value="Computer Science">BSc. Computer Science</option>
+                    <option value="Software Engineering">BSc. Software Engineering</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Statement of Purpose</label>
+                <textarea name="statement" placeholder="Briefly explain your enrollment goals..." required></textarea>
+            </div>
+
+            <button type="submit" class="btn">SUBMIT APPLICATION</button>
+        </form>
+    </div>
+</body>
+</html>
+"""
+
+SUCCESS_HTML = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Application Submitted</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #1a1e24; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; color: #eeeeee; }
+        .success-card { background: #222831; padding: 40px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); width: 100%; max-width: 500px; text-align: center; border-top: 5px solid #2ecc71; }
+        h2 { color: #2ecc71; margin-top: 0; }
+        p { color: #b2bec3; font-size: 15px; line-height: 1.6; }
+        .details-box { background: #393e46; padding: 20px; border-radius: 8px; text-align: left; margin: 25px 0; border-left: 4px solid #00adb5; }
+        .details-box p { margin: 8px 0; color: #fff; font-size: 14px; }
+        .details-box strong { color: #00adb5; }
+        .btn { display: inline-block; padding: 12px 24px; background: #00adb5; color: #fff; text-decoration: none; border-radius: 6px; font-weight: bold; transition: background 0.3s; }
+        .btn:hover { background: #008c95; }
+    </style>
+</head>
+<body>
+    <div class="success-card">
+        <h2>Submission Received!</h2>
+        <p>Your application was successfully logged into the database records.</p>
+        
+        <div class="details-box">
+            <p><strong>Applicant:</strong> {{ app_data[1] }}</p>
+            <p><strong>Index Number:</strong> {{ app_data[3] }}</p>
+            <p><strong>Program:</strong> {{ app_data[4] }}</p>
+        </div>
+
+        <a href="/apply" class="btn">Submit Another Form</a>
+    </div>
+</body>
+</html>
+"""
+
+# --- ROUTING ---
+
+@app.route('/')
+def home():
+    return redirect(url_for('apply'))
+
+@app.route('/apply', methods=['GET', 'POST'])
+def apply():
+    if request.method == 'POST':
+        full_name = request.form['full_name']
+        email = request.form['email']
+        index_number = request.form['index_number']
+        program = request.form['program']
+        statement = request.form['statement']
+
+        conn = sqlite3.connect('database.db')
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO applications (full_name, email, index_number, program, statement)
+            VALUES (?, ?, ?, ?, ?)
+        ''', (full_name, email, index_number, program, statement))
+        
+        application_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
+
+        return redirect(url_for('success', app_id=application_id))
+
+    return render_template_string(FORM_HTML)
+
+@app.route('/success/<int:app_id>')
+def success(app_id):
+    conn = sqlite3.connect('database.db')
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM applications WHERE id = ?", (app_id,))
+    app_data = cursor.fetchone()
+    conn.close()
+
+    if not app_data:
+        return redirect(url_for('apply'))
+
+    return render_template_string(SUCCESS_HTML, app_data=app_data)
+
+if __name__ == '__main__':
+    init_db()
+    # Allowing local network access just in case you want to test with others later
+    app.run(host='0.0.0.0', port=5000, debug=True)
